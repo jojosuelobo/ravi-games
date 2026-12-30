@@ -21,6 +21,12 @@
   button{font:inherit;font-size:26px;font-weight:900;font-style:italic;padding:14px 46px;border:none;border-radius:14px;background:#ffd23f;color:#1a0b3d;cursor:pointer;box-shadow:0 6px 0 #c98a00,0 10px 20px rgba(0,0,0,.4);transition:transform .08s}
   button:hover{transform:translateY(-2px)}
   button:active{transform:translateY(4px);box-shadow:0 2px 0 #c98a00}
+  .btns{display:flex;gap:18px;flex-wrap:wrap;justify-content:center}
+  .mode{display:flex;flex-direction:column;align-items:center;gap:8px;max-width:260px}
+  .mode small{font-size:14px;opacity:.9;line-height:1.4}
+  button.hard{background:#ff3d6e;color:#fff;box-shadow:0 6px 0 #a3122a,0 10px 20px rgba(0,0,0,.4)}
+  button.hard:active{box-shadow:0 2px 0 #a3122a}
+  button.ghost{background:transparent;color:#fff;border:2px solid rgba(255,255,255,.5);box-shadow:none;font-size:18px;padding:10px 30px}
   .stats{font-size:22px;line-height:1.6}
   .stats span{color:#ffd23f;font-weight:900}
   #rec{color:#3dff9e;font-weight:900;font-size:24px}
@@ -41,16 +47,22 @@
 <div id="menu" class="overlay">
   <h1>SKATE RUSH</h1>
   <p class="sub">Desvie, salte e mande manobras pelas ruas da cidade!</p>
+  <div class="btns">
+    <div class="mode">
+      <button id="btnEasy">FÁCIL</button>
+      <small>Só <b>← →</b> (ou <b>A D</b>): desvie dos ônibus trocando de faixa.</small>
+      <small id="bestEasy"></small>
+    </div>
+    <div class="mode">
+      <button id="btnHard" class="hard">DIFÍCIL</button>
+      <small><b>← →</b> + <b>↑</b> / <b>Espaço</b> para pular barreiras, cones e bancos. Pule de novo no ar para fazer <b>manobras</b>; use as <b>rampas</b> para subir nos ônibus.</small>
+      <small id="bestHard"></small>
+    </div>
+  </div>
   <div class="keys">
-    <b>← →</b> ou <b>A D</b> — mudar de faixa<br>
-    <b>↑</b> / <b>W</b> / <b>Espaço</b> — pular<br>
-    No ar, pule de novo — <b>manobra</b> (pontos extras!)<br>
     <b>↓</b> / <b>S</b> — descer rápido &nbsp;·&nbsp; <b>P</b> pausar &nbsp;·&nbsp; <b>M</b> som<br>
-    Use as <b>rampas</b> para subir em cima dos ônibus<br>
     📱 No celular: deslize o dedo
   </div>
-  <button id="btnPlay">JOGAR</button>
-  <div id="bestMenu" class="stats"></div>
 </div>
 
 <div id="pause" class="overlay hidden">
@@ -67,6 +79,7 @@
     Recorde: <span id="oBest">0</span>
   </div>
   <button id="btnAgain">JOGAR DE NOVO</button>
+  <button id="btnMenu" class="ghost">TROCAR DIFICULDADE</button>
 </div>
 
 <script>
@@ -191,7 +204,11 @@ const $ = id => document.getElementById(id);
 let state = 'menu', t = 0, speed = 10, dist = 0, bonus = 0, coins = 0, score = 0, shake = 0, overT = 0, dyingT = 0;
 let objs = [], decor = [], particles = [];
 let nextRow = 40, nextDecor = { '-1': -4, '1': -4 }, nextLamp = 0;
-let best = +(localStorage.getItem('skateRushBest') || 0);
+let mode = localStorage.getItem('skateRushMode') || 'easy';
+const oldBest = localStorage.getItem('skateRushBest');
+if (oldBest && !localStorage.getItem('skateRushBest_hard')) localStorage.setItem('skateRushBest_hard', oldBest);
+const getBest = m => +(localStorage.getItem('skateRushBest_' + m) || 0);
+let best = getBest(mode);
 let player;
 
 function newPlayer() {
@@ -243,6 +260,14 @@ function spawnRow(z) {
   const diff = Math.min(1, dist / 3000);
   const lanes = [0, 1, 2].sort(() => Math.random() - 0.5);
 
+  // Modo fácil: só ônibus para desviar (sempre sobra ao menos uma faixa livre)
+  if (mode === 'easy') {
+    const n = Math.random() < 0.3 + diff * 0.4 ? 2 : 1;
+    for (let i = 0; i < n; i++) addObs('bus', lanes[i], z);
+    if (Math.random() < 0.8) addCoinLine(lanes[n], z - 6, 5);
+    return;
+  }
+
   // Barreira bloqueando as 3 faixas: tem que pular
   if (Math.random() < 0.1 + diff * 0.05) {
     const k = Math.random() < 0.5 ? 'barrier' : 'bench';
@@ -277,7 +302,7 @@ function moveLane(dir) {
   if (nl !== player.lane) { player.lane = nl; sfx.lane(); }
 }
 function jump() {
-  if (state !== 'play') return;
+  if (state !== 'play' || mode === 'easy') return;
   const p = player;
   if (!p.air) {
     p.vy = JUMP_V; p.air = true; sfx.jump();
@@ -293,8 +318,10 @@ addEventListener('keydown', e => {
   const k = e.key.toLowerCase();
   if (['arrowleft', 'arrowright', 'arrowup', 'arrowdown', ' '].includes(k)) e.preventDefault();
   if (e.repeat) return;
-  if (state === 'menu' && (k === 'enter' || k === ' ')) return start();
-  if (state === 'over' && (k === 'enter' || k === ' ') && t - overT > 0.6) return start();
+  if (state === 'menu' && (k === 'enter' || k === ' ')) return start(mode);
+  if (state === 'menu' && k === '1') return start('easy');
+  if (state === 'menu' && k === '2') return start('hard');
+  if (state === 'over' && (k === 'enter' || k === ' ') && t - overT > 0.6) return start(mode);
   if (k === 'p' || k === 'escape') return togglePause();
   if (k === 'm') { muted = !muted; toast(muted ? 'SOM DESLIGADO' : 'SOM LIGADO', 0.8); return; }
   if (k === 'arrowleft' || k === 'a') moveLane(-1);
@@ -314,12 +341,31 @@ cv.addEventListener('touchend', e => {
   else if (dy < 0) jump(); else drop();
 }, { passive: false });
 
-$('btnPlay').onclick = start;
-$('btnAgain').onclick = start;
+$('btnEasy').onclick = () => start('easy');
+$('btnHard').onclick = () => start('hard');
+$('btnAgain').onclick = () => start(mode);
+$('btnMenu').onclick = showMenu;
 $('btnResume').onclick = togglePause;
 
 // ---------- Fluxo do jogo ----------
-function start() {
+function updateMenuBest() {
+  const e = getBest('easy'), h = getBest('hard');
+  $('bestEasy').innerHTML = e ? `Recorde: <b>${e}</b>` : '';
+  $('bestHard').innerHTML = h ? `Recorde: <b>${h}</b>` : '';
+}
+function showMenu() {
+  state = 'menu';
+  objs = []; particles = [];
+  player = newPlayer();
+  updateMenuBest();
+  $('over').classList.add('hidden');
+  $('hud').classList.add('hidden');
+  $('menu').classList.remove('hidden');
+}
+function start(m) {
+  mode = m === 'hard' ? 'hard' : 'easy';
+  localStorage.setItem('skateRushMode', mode);
+  best = getBest(mode);
   initAudio();
   if (ac && ac.state === 'suspended') ac.resume();
   reset();
@@ -345,7 +391,7 @@ function crash() {
 function gameOver() {
   state = 'over'; overT = t;
   const isRec = score > best;
-  if (isRec) { best = score; localStorage.setItem('skateRushBest', best); }
+  if (isRec) { best = score; localStorage.setItem('skateRushBest_' + mode, best); }
   $('oScore').textContent = score;
   $('oCoins').textContent = coins;
   $('oBest').textContent = best;
@@ -480,7 +526,7 @@ function update(dt) {
     score = Math.floor(dist * 0.5) + bonus;
     $('sc').textContent = score;
     $('co').textContent = coins;
-    $('spd').textContent = Math.round(speed * 3.6) + ' km/h';
+    $('spd').textContent = (mode === 'easy' ? 'FÁCIL' : 'DIFÍCIL') + ' · ' + Math.round(speed * 3.6) + ' km/h';
   }
 
   for (const pt of particles) {
@@ -888,7 +934,7 @@ function frame(now) {
 resize();
 player = newPlayer();
 fillDecor();
-$('bestMenu').innerHTML = best ? `Recorde: <span>${best}</span>` : '';
+updateMenuBest();
 requestAnimationFrame(frame);
 })();
 </script>
